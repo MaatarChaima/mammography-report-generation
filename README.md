@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/b1a599a4-2d42-4ed0-9386-58bea3398bfd
 
 This repository contains the **report generation module** of a team end-of-year project (PFA) carried out at the
 **CRNS Brain4ICT research lab** (Sfax). The full platform also included a natural-language interface to the medical database
-(Text-to-SQL), developed by other team members and not included here.
+(Text-to-SQL), developed by other team members. The model benchmark that guided the choice of the vision-language model and of the Text-to-SQL model is included in this repository.
 
 ---
 
@@ -46,8 +46,7 @@ flowchart LR
 | **Report generation** | **google/medgemma-4b-it**, 4-bit quantization (bitsandbytes) | Input: lesion crop with mask overlay + classification + features. Output follows the DMID radiologist report format |
 | **Serving** | Flask API (`/predict`) on Colab GPU, exposed with ngrok | Consumed by the Angular front-end |
 
-**Model selection.** Several vision-language models were benchmarked (LLaVA-Med, CheXagent-8B, LLaVA 1.5, MedGemma): MedGemma gave the most
-detailed and best-structured reports. SAM (`facebook/sam-vit-base`) was also tested for segmentation, but even after fine-tuning its mask decoder
+**Model selection.** MedGemma was chosen after a benchmark of four vision-language models (see [Model benchmark](#-model-benchmark)). SAM (`facebook/sam-vit-base`) was also tested for segmentation, but even after fine-tuning its mask decoder
 (validation IoU 0.31) it stayed below U-Net, which was kept.
 
 ## 📊 Results (test set: 42 images — 23 benign, 19 malignant)
@@ -87,20 +86,55 @@ detailed and best-structured reports. SAM (`facebook/sam-vit-base`) was also tes
 
 </details>
 
+## 🧪 Model benchmark
+
+Before building the pipeline, several open-source models were compared on the same prompt and the same test inputs, then filtered on the project's needs: clinical accuracy, absence of hallucinations, respect of the requested report structure, and response time on a free Colab GPU.
+
+### Vision-language models (medical report generation)
+
+Test input: a public chest X-ray from the Open-i collection, with a prompt asking for a structured report (description, findings, diagnosis, confidence, recommendations).
+
+| Model | Response time | Assessment |
+|---|---|---|
+| **MedGemma 1.5 4B-it** ✅ | 53.7 s | Most complete and accurate clinical analysis; detects medical devices; structured differential diagnosis with confidence levels |
+| LLaVA-Med v1.5 (Mistral 7B) | 15.5 s | Fast, recognises the image type, but the answer stays generic, with no clinical finding |
+| CheXagent 8B | 95.2 s | Correct main finding, but very short answer and ignores part of the requested structure |
+| LLaVA 1.5 7B | 32.9 s | General-purpose model: concludes that a pathological image is normal |
+
+**MedGemma** was selected for the report generation stage of the pipeline.
+
+### Text-to-SQL models
+
+Test input: a 5-table medical database schema (patients, medical records, consultations, staff, services) and 6 questions in French, from a simple count to a multi-join aggregation.
+
+| Model | Response time | Correct | Partial | Wrong |
+|---|---|---|---|---|
+| **Qwen2.5-Coder 7B** ✅ | 19.7 s | 5 | 1 | 0 |
+| SQLCoder 7B-2 | ~1 min | 5 | 1 | 0 |
+| Distil-Qwen3 4B Text2SQL | ~3 min | 4 | 1 | 1 |
+| Prem-1B-SQL | 31 s | 2 | 2 | 2 |
+
+**Qwen2.5-Coder 7B** was selected for the Text-to-SQL interface: the most accurate on the hardest multi-join question, and the fastest.
+
+- Full results (prompts, generated answers, detailed evaluation): [`docs/benchmark/model-benchmark.xlsx`](docs/benchmark/model-benchmark.xlsx)
+- Test notebooks: [`notebooks/benchmark/`](notebooks/benchmark)
+
 ## 🗂️ Dataset
 
-[**DMID** — Digital Mammography Dataset for Breast Cancer Diagnosis Research](https://figshare.com/articles/dataset/_b_Digital_mammography_Dataset_for_Breast_Cancer_Diagnosis_Research_DMID_b_DMID_rar/24522883):
-mammograms, lesion masks, radiologist reports and metadata. 274 images with benign or malignant annotations were used, split **by image**
-(70 / 15 / 15 %, stratified) so that no image appears in two sets. The dataset is not redistributed here: download it from the link above.
+**DMID** — Digital Mammography Dataset for Breast Cancer Diagnosis Research: mammograms, lesion masks, radiologist reports and metadata.
+This project uses the [PNG version available on Kaggle](https://www.kaggle.com/datasets/orvile/dmid-breast-cancer-mammography-dataset-png)
+(original release on [figshare](https://figshare.com/articles/dataset/_b_Digital_mammography_Dataset_for_Breast_Cancer_Diagnosis_Research_DMID_b_DMID_rar/24522883)). 274 images with benign or malignant annotations were used, split **by image**
+(70 / 15 / 15 %, stratified) so that no image appears in two sets. The dataset is not redistributed here: download it from Kaggle.
 
 ## 📁 Repository structure
 
 ```
 ├── notebooks/
 │   ├── 01_training_segmentation_classification.ipynb   U-Net, EfficientNet-B3 + classifier, SAM experiments
-│   └── 02_pipeline_report_generation_api.ipynb        Full pipeline, MedGemma reports, evaluation, Flask API
+│   ├── 02_pipeline_report_generation_api.ipynb        Full pipeline, MedGemma reports, evaluation, Flask API
+│   └── benchmark/                                     VLM and Text-to-SQL model comparison
 ├── frontend/                                          Angular 16 web app (upload, results, report, history)
-├── docs/                                              Demo and figures
+├── docs/                                              Figures and benchmark results
 └── requirements.txt
 ```
 
